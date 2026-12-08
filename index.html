@@ -4583,9 +4583,8 @@ function renderInv() {
   h += '<div class="muted small" style="margin:10px 2px 8px">Portofolio ' + esc(r.investor) + ' · per ' + esc(r.diperbarui) + (B.batch ? ' · ' + esc(B.batch) : '') + (sendiri ? '' : ' · bagi hasil ' + pct0(B.pctPengelola) + ' pengelola : ' + pct0(B.pctInvestor) + ' pemodal') + '</div>';
   if (B.bawaan && !sendiri) h += '<div class="asm" style="margin:0 0 8px">Investor ini belum ada di sheet Bagi_Hasil, dipakai bagi hasil bawaan 50:50.</div>';
   var RC = P.rinci || {}, mt = B.modalSekarang || 0, mk = B.modalAkhir || 0, pk = mk > 0 ? Math.min(100, mt / mk * 100) : 0;
-  var seg = [['Bakalan (Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal)', RC.bakalan, SC.bakalan], ['Pakan yang terpakai', RC.pakan, SC.pakan], ['Vaksin & obat', RC.obat, SC.obat]];
-  if (RC.ops) seg.push(['Biaya operasional', RC.ops, SC.ops]);
-  if (RC.susut) seg.push(['Penyusutan', RC.susut, SC.susut]);
+  var seg = [['Bakalan (Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal)', RC.bakalan, SC.bakalan], ['Vaksin & obat', RC.obat, SC.obat], ['Biaya pemeliharaan', (RC.pakan || 0) + (RC.ops || 0), SC.pakan]];
+  var rincianPelihara = rincPelihara(RC.pakan, RC.ops, A.opsHari, RC.hari);
   if (!sendiri && P.setoran != null) {
     h += '<h3 class="sec">Sisa saldo modal</h3>';
     if (P.setoran > 0) h += '<div class="card"><div class="kpi big" style="grid-column:auto;margin-bottom:10px"><div class="v' + (P.saldo < 0 ? ' neg' : '') + '">' + rp(P.saldo) + '</div><div class="l">Sisa saldo = total setoran modal − dana yang sudah terpakai</div></div>' +
@@ -4599,13 +4598,13 @@ function renderInv() {
     '<div class="prog" role="img" aria-label="Dana terpakai"><div style="width:' + pk.toFixed(1) + '%"></div></div><div class="muted small" style="margin:4px 0 10px">' + nf0.format(pk) + '% dari perkiraan total modal sudah terpakai</div>' +
     '<div class="stack" role="img" aria-label="Komposisi dana terpakai">' + seg.map(function (x) { return mt > 0 ? '<div style="width:' + ((x[1] || 0) / mt * 100).toFixed(1) + '%;background:' + x[2] + '"></div>' : ''; }).join('') + '</div>';
   seg.forEach(function (x) { h += '<div class="row"><span><span class="dot" style="background:' + x[2] + '"></span>' + x[0] + '</span><b>' + rp(x[1] || 0) + (mt > 0 ? ' <span class="muted small">(' + nf0.format((x[1] || 0) / mt * 100) + '%)</span>' : '') + '</b></div>'; });
+  h += rincianPelihara;
   h += '<div class="row"><b>Total terpakai</b><b>' + rp(mt) + '</b></div>' + (P.mati ? '<div class="muted small">Termasuk modal ' + P.mati + ' ekor yang mati (tanpa hasil jual).</div>' : '') + '</div>';
 
   h += '<h3 class="sec">2. Data domba</h3>';
   h += '<div class="grid2">';
   h += '<div class="kpi"><div class="v">' + P.ekor + '</div><div class="l">Ekor · ' + P.aktif + ' aktif · ' + P.terjual + ' terjual' + (P.mati ? ' · ' + P.mati + ' mati' : '') + '</div></div>';
   h += '<div class="kpi"><div class="v" style="font-size:22px">' + (P.bobot != null ? nf1.format(P.bobot) : '-') + ' kg</div><div class="l">Total bobot kini (awal ' + (P.bobotAwal != null ? nf1.format(P.bobotAwal) : '-') + ' kg) → prediksi akhir <b>' + nf1.format(P.bobotAkhir) + ' kg</b></div></div></div>';
-  if (!r.adaHpp) h += '<div class="asm">Sheet HPP_Domba belum ditemukan, sehingga biaya pakan dianggap 0 dan proyeksi belum akurat.</div>';
 
   h += '<h3 class="sec">Posisi kandang</h3>';
   if (!r.denah || !r.denah.length) h += '<p class="muted small">Tidak ada domba aktif.</p>';
@@ -4645,15 +4644,20 @@ function renderInv() {
     '<tr><td><b>Bagian Anda (' + pct0(B.pctInvestor) + ')</b></td>' + SK.map(function (s) { return '<td class="n ' + lbCls(s.bagianInvestor) + '"><b>' + nr(s.bagianInvestor) + '</b></td>'; }).join('') + '</tr>' +
     '<tr><td><b>Diterima (modal + bagian)</b></td>' + SK.map(function (s) { return '<td class="n"><b>' + nr(s.diterima) + '</b></td>'; }).join('') + '</tr>' +
     '<tr><td>Keuntungan atas modal</td>' + SK.map(function (s) { return '<td class="n ' + (s.roi != null ? lbCls(s.roi) : '') + '">' + (s.roi != null ? nf1.format(s.roi * 100) + '%' : '-') + '</td>'; }).join('') + '</tr></table>' +
-    '<div class="asm">Modal sampai kini ' + rp(B.modalSekarang) + ' (bakalan Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal; pakan sesuai yang terpakai; obat Rp ' + nf0.format(A.obat) + '/ekor). Dihitung <b>komunal</b>: untung/rugi seluruh ekor digabung, bukan per ekor. Domba mati tetap masuk modal tanpa hasil jual.</div>' +
+    '<div class="asm">Modal sampai kini ' + rp(B.modalSekarang) + ' (bakalan Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal; obat Rp ' + nf0.format(A.obat) + '/ekor; biaya pemeliharaan = pakan riil + operasional Rp ' + nf0.format(A.opsHari || 0) + '/ekor/hari). Dihitung <b>komunal</b>: untung/rugi seluruh ekor digabung, bukan per ekor. Domba mati tetap masuk modal tanpa hasil jual.</div>' +
     '<div class="asm"><b>Ketentuan kerugian:</b><br>1. Kerugian karena <b>kelalaian pengelola</b> diganti oleh pengelola <b>100%</b>.<br>2. Kerugian karena <b>force majeure</b> (keadaan kahar di luar kendali, mis. bencana alam atau wabah penyakit) ditanggung bersama <b>50% pengelola : 50% pemodal</b>.</div>';
 
   if (A.adg != null) h += '<div class="asm"><b>Asumsi:</b> bakalan Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal; harga jual Rp ' + nf0.format(A.hargaJual) + '/kg hidup. ' +
        'Prediksi bobot = timbangan terakhir (atau bobot awal bila belum ditimbang ulang) + ' + nf0.format(A.adg * 1000) + ' g/hari sampai panen ' + esc(A.panen) + ', tanpa batas atas; acuan berganti otomatis setiap ada timbangan baru. ' +
-       'Modal sampai panen = biaya yang sudah terpakai + pakan Rp ' + nf0.format(A.pakanHari) + '/ekor/hari dari hari ini sampai panen. Bila ada pembeli lebih awal, domba dicatat terjual dengan hasil sebenarnya. Ini perkiraan, bukan jaminan hasil.</div>';
+       'Modal sampai panen = biaya yang sudah terpakai + (pakan Rp ' + nf0.format(A.pakanHari) + ' + operasional Rp ' + nf0.format(A.opsHari || 0) + ')/ekor/hari dari hari ini sampai panen. Bila ada pembeli lebih awal, domba dicatat terjual dengan hasil sebenarnya. Ini perkiraan, bukan jaminan hasil.</div>';
   else h += '<div class="asm"><b>Asumsi:</b> bakalan Rp ' + nf0.format(A.hargaBakalan) + '/kg × bobot awal; harga jual Rp ' + nf0.format(A.hargaJual) + '/kg hidup; target bobot ' + nf1.format(A.target) + ' kg atau sampai ' + esc(A.akhir) +
        ' (mana lebih dulu); kenaikan bobot mengikuti rata-rata harian tiap domba (cadangan ' + nf3.format(A.adgCad) + ' kg/hari). Ini perkiraan, bukan jaminan hasil.</div>';
   el.innerHTML = h; bindInv();
+}
+/* dua baris rincian di bawah "Biaya pemeliharaan" */
+function rincPelihara(pakan, ops, opsHari, hari) {
+  var baris = function (t, v) { return '<div class="row muted small" style="padding-left:18px"><span>' + t + '</span><span>' + rp(v || 0) + '</span></div>'; };
+  return baris('Pakan riil (termasuk susut)', pakan) + baris('Operasional' + (opsHari ? ' Rp ' + nf0.format(opsHari) + '/ekor/hari' : '') + (hari ? ' × ' + nf0.format(hari) + ' ekor-hari' : ''), ops);
 }
 function bindInv() {
   var fa = $('#f-invadd'); if (fa) fa.addEventListener('submit', onSubmitInvAdd);
@@ -4701,13 +4705,12 @@ async function openInvDetail(tag) {
     h += '<h3>Perkembangan bobot</h3>' + chartBobot(r.seri, r.proyeksi);
     h += '<h3>Foto &amp; video</h3>' + galeri(r.media);
     if (r.hpp) {
-      var Hh = r.hpp, seg = [['Bakalan (Rp ' + nf0.format(r.asumsi.hargaBakalan) + '/kg × bobot awal)', Hh.bakalan, SC.bakalan], ['Pakan terpakai', Hh.pakan, SC.pakan], ['Vaksin & obat', Hh.obat, SC.obat]];
-      if (Hh.ops) seg.push(['Operasional', Hh.ops, SC.ops]);
-      if (Hh.susut) seg.push(['Penyusutan', Hh.susut, SC.susut]);
+      var Hh = r.hpp, seg = [['Bakalan (Rp ' + nf0.format(r.asumsi.hargaBakalan) + '/kg × bobot awal)', Hh.bakalan, SC.bakalan], ['Vaksin & obat', Hh.obat, SC.obat], ['Biaya pemeliharaan', (Hh.pakan || 0) + (Hh.ops || 0), SC.pakan]];
       h += '<h3>HPP (harga pokok) domba ini</h3><div class="stack" role="img" aria-label="Komposisi HPP">' +
         seg.map(function (s) { return Hh.total > 0 ? '<div style="width:' + (s[1] / Hh.total * 100).toFixed(1) + '%;background:' + s[2] + '"></div>' : ''; }).join('') + '</div>';
       seg.forEach(function (s) { h += '<div class="row"><span><span class="dot" style="background:' + s[2] + '"></span>' + s[0] + '</span><b>' + rp(s[1]) + (Hh.total > 0 ? ' <span class="muted small">(' + nf0.format(s[1] / Hh.total * 100) + '%)</span>' : '') + '</b></div>'; });
-      h += '<div class="row"><b>Total HPP sampai kini</b><b>' + rp(Hh.total) + '</b></div>' + (Hh.perKg ? '<div class="row"><span>HPP per kg hidup</span><b>' + rp(Hh.perKg) + '</b></div>' : '') + (Hh.cog ? '<div class="row"><span>Biaya pakan &amp; obat per kg kenaikan</span><b>' + rp(Hh.cog) + '</b></div>' : '');
+      h += rincPelihara(Hh.pakan, Hh.ops, Hh.opsHari, Hh.hari);
+      h += '<div class="row"><b>Total HPP sampai kini</b><b>' + rp(Hh.total) + '</b></div>' + (Hh.perKg ? '<div class="row"><span>HPP per kg hidup</span><b>' + rp(Hh.perKg) + '</b></div>' : '') + (Hh.cog ? '<div class="row"><span>Biaya pemeliharaan &amp; obat per kg kenaikan</span><b>' + rp(Hh.cog) + '</b></div>' : '');
       if (r.status === 'Terjual' && Hh.nilai != null) h += '<div class="row"><span>Hasil penjualan</span><b>' + rp(Hh.nilai) + '</b></div><div class="row"><b>Selisih terhadap HPP</b><b class="' + lbCls(Hh.margin) + '">' + rp(Hh.margin) + '</b></div>';
     } else h += '<h3>HPP</h3><p class="muted small">Data HPP belum tersedia.</p>';
     if (pj) {
@@ -5593,7 +5596,8 @@ function renderLapProd(el) {
   h += '<h3 class="lh">Pemakaian pakan per bulan</h3><div class="card">';
   h += '<div class="grid2" style="margin-bottom:6px"><div class="kpi"><div class="v" style="font-size:20px">' + (T.rataKg != null ? nf0.format(T.rataKg) + ' kg' : '-') + '</div><div class="l">Rata-rata pemakaian / bulan</div></div>' +
        '<div class="kpi"><div class="v" style="font-size:20px">' + (T.rataRp != null ? rp(T.rataRp) : '-') + '</div><div class="l">Rata-rata biaya pakan / bulan</div></div>' +
-       '<div class="kpi" style="grid-column:1/3"><div class="v" style="font-size:20px">' + (T.rataRpEkor != null ? rp(T.rataRpEkor) : '-') + '</div><div class="l">Rata-rata biaya pakan per ekor / bulan' + (T.bulanHitung ? ' (dari ' + T.bulanHitung + ' bulan pemakaian; bulan berjalan tidak dihitung)' : '') + '</div></div></div>';
+       '<div class="kpi" style="grid-column:1/3"><div class="v" style="font-size:20px">' + (T.rataRpEkor != null ? rp(T.rataRpEkor) : '-') + '</div><div class="l">Rata-rata biaya pakan per ekor / 30 hari' + (T.rataRpEkorHari != null ? ' (≈ ' + rp(T.rataRpEkorHari) + ' per ekor per hari)' : '') + '</div></div></div>' +
+       '<div class="sub2" style="margin-bottom:6px">Yang dihitung hanya pakan harian dan susut. Bahan silase tidak dihitung lagi karena biayanya sudah masuk saat silase diberikan. Rata-rata hanya dari bulan yang ada dombanya; bulan berjalan tidak ikut bila sudah ada bulan penuh.</div>';
   h += barChart(lab, L.pakan.map(function (p, i) { return { name: p.nama, color: PAL[i % PAL.length], values: p.keluarKg }; }), { mode: 'stack', fmt: function (v) { return nf0.format(v) + ' kg'; }, axis: function (v) { return nf0.format(v); }, label: 'Pemakaian pakan per bulan (kg)', h: 190 });
   h += '<div class="sub2" style="margin-top:6px">Batang bertumpuk = kg dipakai per jenis pakan.</div>';
   h += '<div class="scrollx"><table class="tbl sm"><tr><th>Jenis</th><th class="n">Rata2 kg/bln</th><th class="n">Rata2 Rp/bln</th><th class="n">Stok akhir bln ini</th></tr>';
@@ -5601,7 +5605,7 @@ function renderLapProd(el) {
     h += '<tr><td>' + esc(p.nama) + '</td><td class="n">' + (p.rataKg != null ? nf1.format(p.rataKg) : '-') + '</td><td class="n">' + (p.rataRp != null ? rp(p.rataRp) : '-') + '</td><td class="n">' + (nb ? nf1.format(p.stokAkhir[nb - 1]) : '-') + ' kg</td></tr>';
   });
   h += '</table></div></div>';
-  h += '<h3 class="lh">Rincian per bulan</h3><div class="card"><div class="scrollx"><table class="tbl sm"><tr><th>Bulan</th><th class="n">Dipakai (kg)</th><th class="n">Biaya (Rp)</th><th class="n">Rp/ekor</th><th class="n">Ekor</th></tr>';
+  h += '<h3 class="lh">Rincian per bulan</h3><div class="card"><div class="scrollx"><table class="tbl sm"><tr><th>Bulan</th><th class="n">Dipakai (kg)</th><th class="n">Biaya (Rp)</th><th class="n">Rp/ekor/30 hr</th><th class="n">Ekor</th></tr>';
   for (i = nb - 1; i >= 0; i--) {
     h += '<tr><td>' + esc(lab[i]) + (i === L.berjalan ? ' *' : '') + '</td><td class="n">' + nf0.format(T.keluarKg[i]) + '</td><td class="n">' + nf0.format(T.keluarRp[i]) + '</td><td class="n">' + (T.rpEkor[i] != null ? nf0.format(T.rpEkor[i]) : '-') + '</td><td class="n">' + L.pop[i].akhir + '</td></tr>';
   }
