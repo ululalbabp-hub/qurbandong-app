@@ -1411,6 +1411,12 @@ function calc(o){
 function odW(){const J=S.jadwal;return J.pakaiLayu?Math.max(.5,1-(+J.layu||0)):1}
 function stageOf(w){const G=S.g,st=(G.bbPanen-G.bbAwal)/6;return Math.min(6,Math.max(1,Math.floor((w-G.bbAwal)/st+1e-9)+1))}
 function palungOf(pos){return S.palung.find(p=>p[0]&&(p[1]===pos||(p[2]&&p[2]===pos)))}
+/* Penyesuaian porsi per palung (Kalkulator › Peta_Palung kolom F). 10 atau 10% = naik 10%, -5 = turun 5%. Dibatasi -50%..+50%. */
+const ADJ_MIN=-.5,ADJ_MAX=.5;
+function parseAdj(v){if(v==null||v==='')return 0;let x;if(typeof v==='number')x=v;else{const t=String(v).trim().replace(',','.').replace(/\s/g,'');if(!t||/^rencana/i.test(t))return 0;const m=t.match(/^([+-]?\d+(?:\.\d+)?)(%?)$/);if(!m)return 0;x=+m[1];if(m[2])return clampAdj(x/100)}if(!isFinite(x))return 0;return clampAdj(Math.abs(x)<1?x:x/100)}
+function clampAdj(x){return Math.min(ADJ_MAX,Math.max(ADJ_MIN,x))}
+function palAdj(p){return p&&isFinite(+p[3])?clampAdj(+p[3]):0}
+const adjTxt=a=>(a>0?'+':a<0?'−':'')+nf(Math.abs(a)*100,0)+'%';
 function feedAll(R){
   const t=today0();
   return S.domba.map(s=>{
@@ -1420,15 +1426,20 @@ function feedAll(R){
     if(!aktif||!(s.bobot>0))return {s,aktif:false,hari,stale};
     const st=stageOf(s.bobot),mo=R.months[st-1],f=s.bobot/mo.bb;
     let ad=1;if(S.jadwal.adapt&&hari!=null&&hari>=0&&hari<12)ad=hari<4?.25:hari<8?.5:.75;
-    const pal=palungOf(s.posisi);
-    return {s,aktif:true,st,f,ad,hari,stale,mo,sil:mo.sil*f*ad,od:mo.od*f,kt:mo.kt*f,kap:mo.kapG*f*ad,prob:mo.probMl*f*ad,cost:f*(mo.cSil*ad+mo.cKt+mo.cO),pal:pal?pal[0]:null};
+    const pal=palungOf(s.posisi),adj=palAdj(pal),k=1+adj;
+    /* ransum dasar harian = rencana awal (Opsi baris "Silase/Odot rencana awal") bila ada; kalau tidak ada, ransum opsi itu sendiri */
+    const bs=R.o&&R.o.base,bsil=bs?+bs.sil[st-1]:NaN,bod=bs?+bs.od[st-1]:NaN;
+    const useB=bs&&mo.sil>0&&mo.od>0&&bsil>=0&&bod>=0&&isFinite(bsil)&&isFinite(bod);
+    const rs=useB?bsil/mo.sil:1,ro=useB?bod/mo.od:1;
+    return {s,aktif:true,st,f,ad,adj,hari,stale,mo,sil:mo.sil*rs*f*ad*k,od:mo.od*ro*f*k,kt:mo.kt*f*k,kap:mo.kapG*rs*f*ad*k,prob:mo.probMl*rs*f*ad*k,cost:f*(mo.cSil*rs*ad+mo.cKt+mo.cO*ro)*k,pal:pal?pal[0]:null};
   });
 }
 function palungRows(F){
-  return S.palung.filter(p=>p[0]).map(([id,k1,k2])=>{
+  return S.palung.filter(p=>p[0]).map(pp=>{
+    const [id,k1,k2]=pp,adj=palAdj(pp);
     const mem=F.filter(x=>x.aktif&&x.pal===id);
     const n=mem.length,w=mem.map(x=>x.s.bobot);
-    const r={id,k1,k2,kandang:k2?k1+' ⇄ '+k2:k1,mem,n,avg:n?w.reduce((a,b)=>a+b,0)/n:0,range:n?Math.max(...w)-Math.min(...w):0,
+    const r={id,k1,k2,adj,kandang:k2?k1+' ⇄ '+k2:k1,mem,n,avg:n?w.reduce((a,b)=>a+b,0)/n:0,range:n?Math.max(...w)-Math.min(...w):0,
       sil:mem.reduce((a,x)=>a+x.sil,0),od:mem.reduce((a,x)=>a+x.od,0),kt:mem.reduce((a,x)=>a+x.kt,0),kap:mem.reduce((a,x)=>a+x.kap,0),prob:mem.reduce((a,x)=>a+x.prob,0),cost:mem.reduce((a,x)=>a+x.cost,0)};
     return r;
   });
@@ -1500,29 +1511,29 @@ function rPakan(){
       <label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="f-kosong" data-k="jadwal.kosong" ${J.kosong?'checked':''}> Tampilkan palung kosong</label>
     </div>
     <div class="pcards mob">${rows.map(p=>`<div class="pc">
-      <div class="pc-h"><b>${esc(p.kandang)}</b><span class="mono muted">${p.id} · ${p.n} ekor</span></div>
+      <div class="pc-h"><b>${esc(p.kandang)}</b><span class="mono muted">${p.id} · ${p.n} ekor${p.adj?' · porsi '+adjTxt(p.adj):''}</span></div>
       ${p.n?`<div class="pc-g"><div><div class="t">08:00 silase</div><div class="a">${nf(p.sil*J.silPagi,2)} kg</div></div><div class="hay"><div class="t">10:00 odot</div><div class="a">${nf(p.od*J.odPagi*W,2)} kg</div></div><div><div class="t">13:00 silase</div><div class="a">${nf(p.sil*(1-J.silPagi),2)} kg</div></div><div class="hay"><div class="t">16:00 odot</div><div class="a">${nf(p.od*(1-J.odPagi)*W,2)} kg</div></div></div>
       <div class="pc-f"><span>BB rata² ${nf(p.avg,1)} kg${p.n>1?' · selisih '+nf(p.range,1):''}</span>${p.kap>0?`<span>· kapur ${nf(p.kap,1)} g</span>`:''}${p.range>J.batas?chip('warn','Selisih bobot besar'):''}${p.mem.some(x=>x.s.status==='Sakit')?chip('bad','Ada yang sakit'):''}</div>`:'<div class="pc-f">Kosong</div>'}
     </div>`).join('')}</div>
     <div class="tw desk"><table class="t">
-      <thead><tr><th>Palung</th><th class="l">Kandang</th><th>Ekor</th><th>BB rata²</th><th>Selisih BB</th><th>Silase 08:00</th><th>Odot 10:00</th><th>Silase 13:00</th><th>Odot 16:00</th><th>Kapur (g)</th><th>Biaya/hari</th><th class="l">Catatan</th></tr></thead>
-      <tbody>${rows.map(p=>`<tr class="${p.n?'':'dim'}"><td class="mono">${p.id}</td><td class="l">${esc(p.kandang)}</td><td>${p.n}</td><td>${p.n?nf(p.avg,1):'—'}</td><td>${p.n>1?nf(p.range,1):'—'}</td>
+      <thead><tr><th>Palung</th><th class="l">Kandang</th><th>Ekor</th><th>Porsi</th><th>BB rata²</th><th>Selisih BB</th><th>Silase 08:00</th><th>Odot 10:00</th><th>Silase 13:00</th><th>Odot 16:00</th><th>Kapur (g)</th><th>Biaya/hari</th><th class="l">Catatan</th></tr></thead>
+      <tbody>${rows.map(p=>`<tr class="${p.n?'':'dim'}"><td class="mono">${p.id}</td><td class="l">${esc(p.kandang)}</td><td>${p.n}</td><td>${p.adj?adjTxt(p.adj):'0%'}</td><td>${p.n?nf(p.avg,1):'—'}</td><td>${p.n>1?nf(p.range,1):'—'}</td>
         <td>${nf(p.sil*J.silPagi,2)}</td><td>${nf(p.od*J.odPagi*W,2)}</td><td>${nf(p.sil*(1-J.silPagi),2)}</td><td>${nf(p.od*(1-J.odPagi)*W,2)}</td><td>${nf(p.kap,1)}</td><td>${rp(p.cost)}</td>
         <td class="l">${!p.n?'<span class="muted">Kosong</span>':p.range>J.batas?chip('warn','Selisih bobot besar'):''} ${p.mem.some(x=>x.s.status==='Sakit')?chip('bad','Ada yang sakit'):''}</td></tr>`).join('')}</tbody>
-      <tfoot><tr><td>Total</td><td></td><td>${n-un.length}</td><td></td><td></td><td>${nf(T.sil*J.silPagi,2)}</td><td>${nf(T.od*J.odPagi*W,2)}</td><td>${nf(T.sil*(1-J.silPagi),2)}</td><td>${nf(T.od*(1-J.odPagi)*W,2)}</td><td>${nf(T.kap,1)}</td><td>${rp(T.cost)}</td><td></td></tr></tfoot>
+      <tfoot><tr><td>Total</td><td></td><td>${n-un.length}</td><td></td><td></td><td></td><td>${nf(T.sil*J.silPagi,2)}</td><td>${nf(T.od*J.odPagi*W,2)}</td><td>${nf(T.sil*(1-J.silPagi),2)}</td><td>${nf(T.od*(1-J.odPagi)*W,2)}</td><td>${nf(T.kap,1)}</td><td>${rp(T.cost)}</td><td></td></tr></tfoot>
     </table></div>
     ${un.length?`<p class="note" style="color:var(--bad)">Belum terpetakan ke palung: ${un.map(x=>esc(x.s.tag)+' ('+esc(x.s.posisi)+')').join(', ')}. Tambahkan kandangnya di Kalkulator › sheet Peta_Palung.</p>`:''}
-    <p class="note">Batas selisih bobot dalam satu palung: ${inp('jadwal.batas',{cls:'w4',label:'Batas selisih bobot'})} kg. Kapur hanya untuk ransum yang memakai kapur &amp; probiotik.</p>
+    <p class="note">Kolom Porsi = penyesuaian per palung (Kalkulator › Peta_Palung kolom F: 10 = naik 10%, -5 = turun 5%, kosong/0 = sesuai ${S.opsi[S.aktif]&&S.opsi[S.aktif].base?'rencana awal (Opsi baris "rencana awal")':'ransum opsi aktif'}). Batas selisih bobot dalam satu palung: ${inp('jadwal.batas',{cls:'w4',label:'Batas selisih bobot'})} kg. Kapur hanya untuk ransum yang memakai kapur &amp; probiotik.</p>
   </section>
   <section class="blk">
     <h3>Per ekor</h3>
     <div class="elist mob">${act.map(x=>`<div class="er"><div><span class="tg">${esc(x.s.tag)}</span> <span class="sub">${x.s.jenis} · ${esc(x.s.posisi)} · ${nf(x.s.bobot,1)} kg · Bln ${x.st}</span></div><div class="amt">${nf(x.sil,2)} / ${nf(x.od*W,2)} kg</div>
-      <div class="sub">${x.stale!=null?'ditimbang '+x.stale+' hr lalu':''} ${x.s.status==='Sakit'?chip('bad','Sakit'):''} ${x.ad<1?chip('info','Adaptasi '+Math.round(x.ad*100)+'%'):''} ${x.stale>30?chip('warn','Timbang ulang'):''} ${x.s.bobot>=S.g.bbPanen?chip('ok','Siap jual'):''}</div><div class="sub amt">${rp(x.cost)}/hr</div></div>`).join('')}
+      <div class="sub">${x.stale!=null?'ditimbang '+x.stale+' hr lalu':''} ${x.s.status==='Sakit'?chip('bad','Sakit'):''} ${x.ad<1?chip('info','Adaptasi '+Math.round(x.ad*100)+'%'):''} ${x.adj?chip('hay','Porsi '+adjTxt(x.adj)):''} ${x.stale>30?chip('warn','Timbang ulang'):''} ${x.s.bobot>=S.g.bbPanen?chip('ok','Siap jual'):''}</div><div class="sub amt">${rp(x.cost)}/hr</div></div>`).join('')}
       <p class="note">Angka kanan: silase / odot per hari.</p></div>
     <div class="tw desk"><table class="t">
       <thead><tr><th>Eartag</th><th class="l">Jenis</th><th class="l">Posisi</th><th>Bobot (kg)</th><th>Ditimbang</th><th>Tahap</th><th>Faktor</th><th>Silase (kg)</th><th>Odot (kg)</th><th>Biaya/hari</th><th class="l">Catatan</th></tr></thead>
       <tbody>${act.map(x=>`<tr><td class="mono">${esc(x.s.tag)}</td><td class="l">${x.s.jenis}</td><td class="l">${esc(x.s.posisi)}</td><td>${nf(x.s.bobot,1)}</td><td>${x.stale!=null?x.stale+' hr lalu':'—'}</td><td>Bln ${x.st}</td><td>${nf(x.f,2)}</td><td>${nf(x.sil,2)}</td><td>${nf(x.od,2)}</td><td>${rp(x.cost)}</td>
-      <td class="l">${x.s.status==='Sakit'?chip('bad','Sakit'):''} ${x.ad<1?chip('info','Adaptasi '+Math.round(x.ad*100)+'%'):''} ${x.stale>30?chip('warn','Timbang ulang'):''} ${x.s.bobot>=S.g.bbPanen?chip('ok','Siap jual'):''}</td></tr>`).join('')}</tbody>
+      <td class="l">${x.s.status==='Sakit'?chip('bad','Sakit'):''} ${x.ad<1?chip('info','Adaptasi '+Math.round(x.ad*100)+'%'):''} ${x.adj?chip('hay','Porsi '+adjTxt(x.adj)):''} ${x.stale>30?chip('warn','Timbang ulang'):''} ${x.s.bobot>=S.g.bbPanen?chip('ok','Siap jual'):''}</td></tr>`).join('')}</tbody>
     </table></div>
   </section>
   <section class="blk two">
@@ -1542,7 +1553,7 @@ function rPakan(){
     </div>
     <div class="panel">
       <h3>Hitung cepat 1 ekor</h3>
-      <p class="small muted" style="margin-top:0">Untuk domba baru datang atau yang belum masuk data.</p>
+      <p class="small muted" style="margin-top:0">Untuk domba baru datang atau yang belum masuk data. Porsi ransum dasar, belum termasuk penyesuaian palung.</p>
       <div class="form">
         <div class="field"><label class="lbl" for="${fid('cepat.bobot')}">Bobot (kg)</label>${inp('cepat.bobot',{label:'Bobot'})}</div>
       </div>
@@ -2771,10 +2782,11 @@ function applyRows(sheets){
     const r=nv(find(R,/^Rasio ampas/i));if(r!=null)o.r=r;
     let pk=nv(find(R,/^Protein konsentrat/i));if(pk!=null){pk=pk<1?Math.round(pk*100):Math.round(pk);if([14,16,18,20].includes(pk))o.pk=pk}
     [['sil',/^Silase fermentasi$/i],['od',/^Rumput Odot segar/i],['kt',/^Konsentrat tambahan/i]].forEach(([k,re])=>{const row=find(R,re);if(row)for(let m=0;m<6;m++){const v=nv(row,m+1);o[k][m]=v!=null?v:0}});
+    {const bs=find(R,/^Silase rencana awal/i),bo=find(R,/^Odot rencana awal/i);o.base=null;if(bs&&bo){const a=[],b=[];let ok=true;for(let m=0;m<6;m++){const x=nv(bs,m+1),y=nv(bo,m+1);if(x==null||y==null||x<0||y<0){ok=false;break}a.push(x);b.push(y)}if(ok)o.base={sil:a,od:b}}}
   });
   const dom=mapSheep(rows('Data_Domba')||rows('Data_Domba_QDF')||[]);
   const PP=rows('Peta_Palung');let pal=null;
-  if(PP){const h=PP.findIndex(r=>r&&/^ID Palung/i.test(String(r[0]||'')));if(h>=0)pal=PP.slice(h+1).filter(r=>r&&/^P-/.test(String(r[0]||'').trim())).map(r=>[String(r[0]).trim(),String(r[1]||'').trim(),String(r[2]||'').trim()])}
+  if(PP){const h=PP.findIndex(r=>r&&/^ID Palung/i.test(String(r[0]||'')));if(h>=0)pal=PP.slice(h+1).filter(r=>r&&/^P-/.test(String(r[0]||'').trim())).map(r=>[String(r[0]).trim(),String(r[1]||'').trim(),String(r[2]||'').trim(),parseAdj(r[5])])}
   const J={...S.jadwal},PL=rows('Pakan_Palung');put(J,'silPagi',/^Porsi silase pagi/i,2,PL);put(J,'odPagi',/^Porsi odot/i,2,PL);put(J,'batas',/^Batas selisih bobot/i,2,PL);{const r=find(PL,/^Susut pelayuan odot/i),v=r&&typeof r[2]==='number'?r[2]:null;if(v!=null){const s=v>1?v/100:v;J.layu=s;J.pakaiLayu=s>0;J.layuSheet=s}else J.layuSheet=null}
   const kw=nv(find(rows('Kawanan'),/^Jumlah ekor/i));
   const STK=parseStok(rows('QDF_Pengaturan'),rows('QDF_Input_Pakan'));if(STK)S.stok=STK;
@@ -3004,7 +3016,7 @@ function rKandangSheet(k){
     <div class="kpi"><div class="lbl">Isi</div><div class="v">${c.n}<small> ekor</small></div><div class="s">${c.j} jantan · ${c.b} betina</div></div>
     <div class="kpi"><div class="lbl">Bobot rata-rata</div><div class="v">${c.n?nf(c.avg,1):'—'}<small> kg</small></div><div class="s">${c.n>1?'selisih '+nf(c.range,1)+' kg':''}</div></div>
   </div>
-  ${pal&&pal.n?`<div class="panel" style="margin-top:12px"><b>Palung ${esc(pal.id)}</b>${pal.k2?` <span class="muted small">(bersama ${esc(pal.k1===k?pal.k2:pal.k1)}${mates.length?': '+mates.length+' ekor':''})</span>`:''}
+  ${pal&&pal.n?`<div class="panel" style="margin-top:12px"><b>Palung ${esc(pal.id)}</b>${pal.adj?` <span class="small">${chip('hay','Porsi '+adjTxt(pal.adj))}</span>`:''}${pal.k2?` <span class="muted small">(bersama ${esc(pal.k1===k?pal.k2:pal.k1)}${mates.length?': '+mates.length+' ekor':''})</span>`:''}
     <div class="pc-g" style="padding:8px 0 0"><div><div class="t">08:00 silase</div><div class="a">${nf(pal.sil*J.silPagi,2)} kg</div></div><div class="hay"><div class="t">10:00 odot</div><div class="a">${nf(pal.od*J.odPagi*D.W,2)} kg</div></div><div><div class="t">13:00 silase</div><div class="a">${nf(pal.sil*(1-J.silPagi),2)} kg</div></div><div class="hay"><div class="t">16:00 odot</div><div class="a">${nf(pal.od*(1-J.odPagi)*D.W,2)} kg</div></div></div>
     ${pal.range>J.batas?`<div class="verdict warn"><b>Selisih bobot ${nf(pal.range,1)} kg di palung ini</b><div>Domba kecil bisa kalah makan. Pertimbangkan memindahkan yang paling ringan.</div></div>`:''}</div>`:''}
   <h3 style="margin-top:16px">Domba di ${esc(k)}</h3>
@@ -3244,7 +3256,7 @@ ROOT().addEventListener('click',e=>{
   else if(a==='edit')S.ui.edit=+v;
   else if(a==='addSheep')S.domba.push({tag:'Baru-'+(S.domba.length+1),masuk:todayISO(),jenis:'Jantan',bAwal:20,pemilik:'',kAwal:'Karantina',posisi:'Karantina',timbang:todayISO(),bobot:20,status:'Sehat',keluar:''});
   else if(a==='delSheep')S.domba.splice(+v,1);
-  else if(a==='addPalung')S.palung.push(['P-Baru','','']);
+  else if(a==='addPalung')S.palung.push(['P-Baru','','',0]);
   else if(a==='delPalung')S.palung.splice(+v,1);
   else if(a==='resetKual'){S.kual={};S.sil.ph=''}
   else if(a==='resetKondisi'){['kembung','tdkMakan','diare','batuk','mata','pincang','luka','bibir','lepuh'].forEach(k=>S.kondisi[k]=0)}
